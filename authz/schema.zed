@@ -1,0 +1,28 @@
+definition user {}
+
+definition team {
+    relation admin: user
+    relation member: user
+
+    permission manage = admin
+}
+
+definition folder {
+    relation parent: folder
+    relation editor: user | team#member
+    relation viewer: user | team#member
+
+    permission edit = editor + parent->edit
+    permission view = viewer + edit + parent->view
+}
+
+definition asset {
+    relation parent_folder: folder
+    relation downloader: user | team#member
+    relation viewer: user | team#member
+
+    permission view_preview = viewer + downloader + parent_folder->view
+    permission download_original = downloader + parent_folder->edit
+    // Manage asset-level grants and metadata
+    permission edit = parent_folder->edit
+}

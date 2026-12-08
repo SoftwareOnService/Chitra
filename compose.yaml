@@ -1,0 +1,23 @@
+services:
+  floci:
+    image: floci/floci:latest
+    ports:
+      - "4566:4566"
+    volumes:
+      - floci-data:/app/data
+
+  spicedb:
+    image: authzed/spicedb:v1.57.1
+    command:
+      - serve
+      - --grpc-preshared-key
+      - chitra-local-key
+      - --telemetry-endpoint
+      - ""
+      - --skip-release-check
+    ports:
+      - "50051:50051"
+      - "9090:9090"
+
+volumes:
+  floci-data:
