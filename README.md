@@ -16,6 +16,8 @@ Chitra is a multi-tenant digital asset management platform for high-resolution p
 - Attempt-scoped derivative keys so stale workers cannot overwrite winning output
 - Org-scoped SpiceDB object IDs for tenant isolation
 - Local development authentication headers and a root-folder bootstrap command
+- Vite + React + TypeScript frontend with shadcn/ui and Base UI
+- Responsive asset library with direct uploads, previews, downloads, and moves
 - Terraform configuration restricted to a loopback Floci endpoint
 
 Production authentication is intentionally not stubbed. Non-local startup is currently rejected until an OIDC/JWT authenticator is implemented.
@@ -23,6 +25,7 @@ Production authentication is intentionally not stubbed. Non-local startup is cur
 ## Prerequisites
 
 - Go 1.27+
+- Node.js 22.12+ and npm
 - Terraform 1.10+
 - Docker or Podman
 - Floci CLI
@@ -97,7 +100,19 @@ go build -o bin/worker ./cmd/worker
 ./bin/worker --media-type video
 ```
 
-### 6. Exercise the API
+### 6. Run the frontend
+
+```sh
+cd web
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`. Vite proxies API requests to `localhost:8080`. The local S3 CORS configuration allows both `localhost:5173` and `127.0.0.1:5173` for direct uploads.
+
+See `web/README.md` for environment settings and frontend features.
+
+### 7. Exercise the API
 
 Local requests use development identity headers:
 
@@ -158,6 +173,12 @@ A 409 response with `authorization is synchronizing; retry shortly` is transient
 ```sh
 gofmt -w .
 go test ./...
+go vet ./...
+
+cd web
+npm run test
+npm run lint
+npm run build
 ```
 
 ## Project layout
@@ -180,6 +201,7 @@ internal/
   storage/        S3 presigning, multipart, and object verification
   worker/         SQS polling, leases, heartbeats, and job lifecycle
 infra/terraform/  Floci-only local AWS infrastructure
+web/              Vite, React, Tailwind, shadcn/ui, and Base UI frontend
 authz/schema.zed  SpiceDB authorization model
 ```
 

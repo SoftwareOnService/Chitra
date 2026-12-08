@@ -36,7 +36,11 @@ variable "account_id" {
 variable "cors_allowed_origins" {
   description = "Browser origins allowed to upload to and download from the media bucket."
   type        = list(string)
-  default     = ["http://localhost:3000"]
+  default = [
+    "http://localhost:3000",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+  ]
 }
 
 variable "image_extensions" {
