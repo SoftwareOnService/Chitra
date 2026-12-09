@@ -5,6 +5,10 @@ interface ImportMetaEnv {
   readonly VITE_CHITRA_ORG_ID?: string
   readonly VITE_CHITRA_USER_ID?: string
   readonly VITE_ROOT_FOLDER_ID?: string
+  readonly VITE_OIDC_ISSUER?: string
+  readonly VITE_OIDC_CLIENT_ID?: string
+  readonly VITE_OIDC_GOOGLE_IDP_ID?: string
+  readonly VITE_OIDC_SCOPE?: string
 }
 
 interface ImportMeta {

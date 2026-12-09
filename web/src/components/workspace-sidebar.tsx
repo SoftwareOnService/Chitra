@@ -1,4 +1,4 @@
-import { CircleAlert, Clock3, Folder, HardDrive, LayoutGrid, Plus, Upload } from 'lucide-react'
+import { CircleAlert, Clock3, Folder, HardDrive, LayoutGrid, LogOut, Plus, Upload } from 'lucide-react'
 import { Brand } from '@/components/brand'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -19,6 +19,10 @@ interface WorkspaceSidebarProps {
   failedCount: number
   totalBytes: number
   connected: boolean
+  userName: string
+  userInitials: string
+  authModeLabel: string
+  onSignOut?: () => void
   onNavigate: (folder: FolderType) => void
   onRoot: () => void
   onScope: (scope: LibraryScope) => void
@@ -29,7 +33,8 @@ interface WorkspaceSidebarProps {
 export function WorkspaceSidebar(props: WorkspaceSidebarProps) {
   const {
     folders, currentFolderId, rootFolderId, scope, activeCount, failedCount,
-    totalBytes, connected, onNavigate, onRoot, onScope, onUpload, onNewFolder,
+    totalBytes, connected, userName, userInitials, authModeLabel, onSignOut,
+    onNavigate, onRoot, onScope, onUpload, onNewFolder,
   } = props
 
   const scopeItems = [
@@ -49,7 +54,7 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps) {
           <span className="truncate text-sm font-medium">Atelier Studio</span>
           <span className="truncate text-xs text-muted-foreground">Creative workspace</span>
         </div>
-        <Badge variant="secondary" className="px-1.5 text-[10px]">Local</Badge>
+        <Badge variant="secondary" className="px-1.5 text-[10px]">{authModeLabel}</Badge>
       </div>
 
       <div className="mt-7 flex flex-col gap-1">
@@ -123,15 +128,20 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps) {
         <Separator />
         <div className="flex items-center gap-2.5 px-1">
           <Avatar className="size-8">
-            <AvatarFallback className="bg-foreground text-xs text-background">LU</AvatarFallback>
+            <AvatarFallback className="bg-foreground text-xs text-background">{userInitials}</AvatarFallback>
           </Avatar>
           <div className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-xs font-medium">Local user</span>
+            <span className="truncate text-xs font-medium">{userName}</span>
             <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
               <span className={cn('size-1.5 rounded-full', connected ? 'bg-primary' : 'bg-destructive')} />
               {connected ? 'API connected' : 'API offline'}
             </span>
           </div>
+          {onSignOut && (
+            <Button variant="ghost" size="icon-xs" aria-label="Sign out" title="Sign out" onClick={onSignOut}>
+              <LogOut />
+            </Button>
+          )}
         </div>
       </div>
     </div>

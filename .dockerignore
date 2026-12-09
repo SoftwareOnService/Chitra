@@ -1,0 +1,48 @@
+# Build artifacts
+bin/
+*.exe
+
+# Go
+vendor/
+
+# Frontend
+web/node_modules/
+web/dist/
+web/.vite/
+web/.env.local
+web/.env.*.local
+
+# Terraform
+infra/terraform/.terraform/
+infra/terraform/*.tfstate
+infra/terraform/*.tfstate.backup
+infra/terraform/.terraform.lock.hcl
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Test output
+coverage.out
+*.test
+
+# Docker
+.docker/
+docker-compose.override.yml
+
+# Git
+.git/
+.gitignore
+
+# Docs (optional - keep if needed for runtime)
+docs/
+

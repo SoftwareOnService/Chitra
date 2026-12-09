@@ -15,12 +15,12 @@ Chitra is a multi-tenant digital asset management platform for high-resolution p
 - Expired-lease reconciler using the sparse GSI3 processing-lease index
 - Attempt-scoped derivative keys so stale workers cannot overwrite winning output
 - Org-scoped SpiceDB object IDs for tenant isolation
-- Local development authentication headers and a root-folder bootstrap command
+- Local development authentication headers, Zitadel OIDC sign-in, and a root-folder bootstrap command
 - Vite + React + TypeScript frontend with shadcn/ui and Base UI
 - Responsive asset library with direct uploads, previews, downloads, and moves
 - Terraform configuration restricted to a loopback Floci endpoint
 
-Production authentication is intentionally not stubbed. Non-local startup is currently rejected until an OIDC/JWT authenticator is implemented.
+Authentication is provided by Zitadel over OIDC: the React app uses PKCE, and the Go API validates JWT signature, issuer, audience, expiry, and org claims. Local development can use trusted identity headers; staging and production require OIDC. See [docs/authentication.md](docs/authentication.md) for Zitadel, Google, and Cloudflare Tunnel setup.
 
 ## Prerequisites
 
@@ -208,7 +208,12 @@ authz/schema.zed  SpiceDB authorization model
 ## Security notes
 
 - Development identity headers are accepted only in `local`/`development` mode.
-- Non-local startup is disabled until a production authenticator is implemented.
+- Staging and production require `CHITRA_AUTH_MODE=oidc`; the API derives the org from the verified token and ignores client-supplied identity headers.
+- OIDC tokens are validated against the provider's JWKS for signature, issuer, audience, expiry, and not-before.
+- The API enforces JSON body limits, request timeouts, security headers, `Cache-Control: no-store`, and per-IP rate limits.
+- Behind Cloudflare Tunnel, set `CHITRA_TRUST_PROXY_HEADERS=true` and keep the API bound to loopback so `CF-Connecting-IP` cannot be spoofed.
+- Serve the SPA and API from the same origin, or add an explicit CORS allow-list. Set a CSP on the static SPA host; the API's CSP does not cover it.
+- SpiceDB and Floci are bound to loopback and must never be exposed through the tunnel.
 - Local AWS clients use fake `test` credentials and refuse non-loopback endpoints.
 - Original downloads use `download_original`; previews use `view_preview`.
 - Authorization checks use fully consistent SpiceDB reads to avoid stale parent/team permissions.

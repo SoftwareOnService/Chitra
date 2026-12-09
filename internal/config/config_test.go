@@ -25,6 +25,15 @@ var configEnvKeys = []string{
 	"CHITRA_METADATA_STREAM_ARN",
 	"CHITRA_AUTHZ_SYNC_CHECKPOINT_TABLE",
 	"CHITRA_AUTH_MODE",
+	"CHITRA_OIDC_ISSUER",
+	"CHITRA_OIDC_AUDIENCE",
+	"CHITRA_OIDC_ORG_CLAIM",
+	"CHITRA_OIDC_USER_CLAIM",
+	"CHITRA_OIDC_HTTP_TIMEOUT",
+	"CHITRA_MAX_JSON_BODY_BYTES",
+	"CHITRA_RATE_LIMIT_RPS",
+	"CHITRA_RATE_LIMIT_BURST",
+	"CHITRA_TRUST_PROXY_HEADERS",
 	"CHITRA_UPLOAD_URL_TTL",
 	"CHITRA_DOWNLOAD_URL_TTL",
 	"CHITRA_MAX_UPLOAD_BYTES",
@@ -63,6 +72,13 @@ func validLocalConfig() Config {
 		SpiceDBPresharedKey:      "chitra-local-key",
 		SpiceDBPlaintext:         true,
 		AuthMode:                 "development-header",
+		OIDCOrgClaim:             "urn:zitadel:iam:org:id",
+		OIDCUserClaim:            "sub",
+		OIDCHTTPTimeout:          10 * time.Second,
+		MaxJSONBodyBytes:         1 << 20,
+		RateLimitRPS:             0,
+		RateLimitBurst:           0,
+		TrustProxyHeaders:        false,
 		UploadURLTTL:             15 * time.Minute,
 		DownloadURLTTL:           5 * time.Minute,
 		MaxUploadBytes:           1,
@@ -81,6 +97,9 @@ func validNonLocalConfig() Config {
 	cfg.AWSEndpoint = "https://s3.us-east-1.amazonaws.com"
 	cfg.SpiceDBPresharedKey = "production-key"
 	cfg.SpiceDBPlaintext = false
+	cfg.AuthMode = "oidc"
+	cfg.OIDCIssuer = "https://zitadel.example.com"
+	cfg.OIDCAudience = "chitra-api"
 	return cfg
 }
 
@@ -105,6 +124,15 @@ func TestLoadLocalDefaults(t *testing.T) {
 	assert.Empty(t, cfg.MetadataStreamARN)
 	assert.Equal(t, "chitra-local-authz-sync-checkpoints", cfg.AuthzSyncCheckpointTable)
 	assert.Equal(t, "development-header", cfg.AuthMode)
+	assert.Empty(t, cfg.OIDCIssuer)
+	assert.Empty(t, cfg.OIDCAudience)
+	assert.Equal(t, "urn:zitadel:iam:org:id", cfg.OIDCOrgClaim)
+	assert.Equal(t, "sub", cfg.OIDCUserClaim)
+	assert.Equal(t, 10*time.Second, cfg.OIDCHTTPTimeout)
+	assert.Equal(t, int64(1<<20), cfg.MaxJSONBodyBytes)
+	assert.Equal(t, 20, cfg.RateLimitRPS)
+	assert.Equal(t, 40, cfg.RateLimitBurst)
+	assert.False(t, cfg.TrustProxyHeaders)
 	assert.Equal(t, 15*time.Minute, cfg.UploadURLTTL)
 	assert.Equal(t, 5*time.Minute, cfg.DownloadURLTTL)
 	assert.Equal(t, int64(5)*1024*1024*1024*1024, cfg.MaxUploadBytes)
@@ -165,36 +193,124 @@ func TestValidateLocalConfig(t *testing.T) {
 	assert.NoError(t, validLocalConfig().Validate())
 }
 
-func TestValidateRequiresDevelopmentHeaderInLocalEnvironments(t *testing.T) {
+func TestValidateLocalAuthModes(t *testing.T) {
 	for _, environment := range []string{"local", "development"} {
-		t.Run(environment, func(t *testing.T) {
+		t.Run(environment+"/development-header", func(t *testing.T) {
 			cfg := validLocalConfig()
 			cfg.Environment = environment
 			if environment == "development" {
 				cfg.SpiceDBPresharedKey = "dev-key"
 			}
+			assert.NoError(t, cfg.Validate())
+		})
+		t.Run(environment+"/oidc", func(t *testing.T) {
+			cfg := validLocalConfig()
+			cfg.Environment = environment
 			cfg.AuthMode = "oidc"
-
+			cfg.OIDCIssuer = "http://localhost:8081"
+			cfg.OIDCAudience = "chitra-api"
+			if environment == "development" {
+				cfg.SpiceDBPresharedKey = "dev-key"
+			}
+			assert.NoError(t, cfg.Validate())
+		})
+		t.Run(environment+"/unknown", func(t *testing.T) {
+			cfg := validLocalConfig()
+			cfg.Environment = environment
+			cfg.AuthMode = "basic"
+			if environment == "development" {
+				cfg.SpiceDBPresharedKey = "dev-key"
+			}
 			err := cfg.Validate()
 			require.Error(t, err)
-			assert.ErrorContains(t, err, "local environments require CHITRA_AUTH_MODE=development-header")
+			assert.ErrorContains(t, err, "local environments require CHITRA_AUTH_MODE=development-header or oidc")
 		})
 	}
 }
 
-func TestValidateRejectsNonLocalEnvironments(t *testing.T) {
+func TestValidateNonLocalRequiresOIDC(t *testing.T) {
 	for _, environment := range []string{"staging", "production"} {
-		t.Run(environment, func(t *testing.T) {
+		t.Run(environment+"/development-header", func(t *testing.T) {
 			cfg := validNonLocalConfig()
 			cfg.Environment = environment
+			cfg.AuthMode = "development-header"
 
 			err := cfg.Validate()
 			require.Error(t, err)
-			assert.ErrorContains(t, err, "non-local startup is disabled until a production authenticator is implemented")
-			assert.NotContains(t, err.Error(), "CHITRA_SPICEDB_PLAINTEXT")
-			assert.NotContains(t, err.Error(), "default local SpiceDB key")
+			assert.ErrorContains(t, err, "non-local environments require CHITRA_AUTH_MODE=oidc")
+		})
+		t.Run(environment+"/oidc", func(t *testing.T) {
+			cfg := validNonLocalConfig()
+			cfg.Environment = environment
+			assert.NoError(t, cfg.Validate())
 		})
 	}
+}
+
+func TestValidateOIDCRequiredFields(t *testing.T) {
+	tests := []struct {
+		name    string
+		mutate  func(*Config)
+		message string
+	}{
+		{
+			name:    "issuer required",
+			mutate:  func(c *Config) { c.OIDCIssuer = "" },
+			message: "CHITRA_OIDC_ISSUER is required when CHITRA_AUTH_MODE=oidc",
+		},
+		{
+			name:    "audience required",
+			mutate:  func(c *Config) { c.OIDCAudience = "" },
+			message: "CHITRA_OIDC_AUDIENCE is required when CHITRA_AUTH_MODE=oidc",
+		},
+		{
+			name:    "issuer must be https",
+			mutate:  func(c *Config) { c.OIDCIssuer = "http://zitadel.example.com" },
+			message: "CHITRA_OIDC_ISSUER must be an https URL",
+		},
+		{
+			name:    "issuer must parse",
+			mutate:  func(c *Config) { c.OIDCIssuer = "://bad" },
+			message: "CHITRA_OIDC_ISSUER must be an https URL",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := validNonLocalConfig()
+			tt.mutate(&cfg)
+			err := cfg.Validate()
+			require.Error(t, err)
+			assert.ErrorContains(t, err, tt.message)
+		})
+	}
+}
+
+func TestLoadOIDCEnvironmentOverrides(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("CHITRA_AUTH_MODE", "oidc")
+	t.Setenv("CHITRA_OIDC_ISSUER", "https://zitadel.example.com")
+	t.Setenv("CHITRA_OIDC_AUDIENCE", "chitra-api")
+	t.Setenv("CHITRA_OIDC_ORG_CLAIM", "org_id")
+	t.Setenv("CHITRA_OIDC_USER_CLAIM", "email")
+	t.Setenv("CHITRA_OIDC_HTTP_TIMEOUT", "3s")
+	t.Setenv("CHITRA_MAX_JSON_BODY_BYTES", "2048")
+	t.Setenv("CHITRA_RATE_LIMIT_RPS", "5")
+	t.Setenv("CHITRA_RATE_LIMIT_BURST", "9")
+	t.Setenv("CHITRA_TRUST_PROXY_HEADERS", "true")
+
+	cfg, err := Load()
+	require.NoError(t, err)
+
+	assert.Equal(t, "oidc", cfg.AuthMode)
+	assert.Equal(t, "https://zitadel.example.com", cfg.OIDCIssuer)
+	assert.Equal(t, "chitra-api", cfg.OIDCAudience)
+	assert.Equal(t, "org_id", cfg.OIDCOrgClaim)
+	assert.Equal(t, "email", cfg.OIDCUserClaim)
+	assert.Equal(t, 3*time.Second, cfg.OIDCHTTPTimeout)
+	assert.Equal(t, int64(2048), cfg.MaxJSONBodyBytes)
+	assert.Equal(t, 5, cfg.RateLimitRPS)
+	assert.Equal(t, 9, cfg.RateLimitBurst)
+	assert.True(t, cfg.TrustProxyHeaders)
 }
 
 func TestValidateRejectsPlaintextOutsideLocalEnvironments(t *testing.T) {
@@ -285,6 +401,9 @@ func TestValidateRequiredFields(t *testing.T) {
 		{name: "download ttl", mutate: func(c *Config) { c.DownloadURLTTL = 0 }, message: "CHITRA_DOWNLOAD_URL_TTL must be between 1s and 1h"},
 		{name: "upload ttl too long", mutate: func(c *Config) { c.UploadURLTTL = 2 * time.Hour }, message: "CHITRA_UPLOAD_URL_TTL must be between 1s and 1h"},
 		{name: "max upload", mutate: func(c *Config) { c.MaxUploadBytes = 0 }, message: "CHITRA_MAX_UPLOAD_BYTES must be between 1 byte and 5 TiB"},
+		{name: "max json body", mutate: func(c *Config) { c.MaxJSONBodyBytes = 0 }, message: "CHITRA_MAX_JSON_BODY_BYTES must be positive"},
+		{name: "negative rate limit", mutate: func(c *Config) { c.RateLimitRPS = -1 }, message: "CHITRA_RATE_LIMIT_RPS must not be negative"},
+		{name: "negative burst", mutate: func(c *Config) { c.RateLimitBurst = -1 }, message: "CHITRA_RATE_LIMIT_BURST must not be negative"},
 		{name: "image concurrency", mutate: func(c *Config) { c.ImageConcurrency = 0 }, message: "worker concurrency must be positive"},
 		{name: "video concurrency", mutate: func(c *Config) { c.VideoConcurrency = 0 }, message: "worker concurrency must be positive"},
 	}

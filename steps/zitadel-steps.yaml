@@ -1,0 +1,6 @@
+Database:
+  postgres:
+    Admin:
+      Username: "zitadel"
+      Password: "zitadel-local"  # Must match ZITADEL_DB_PASSWORD or the default
+      ExistingDatabase: "zitadel"
