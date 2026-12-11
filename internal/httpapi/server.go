@@ -8,6 +8,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/SoftwareOnService/Chitra/internal/authn"
 	"github.com/SoftwareOnService/Chitra/internal/authz"
 	"github.com/SoftwareOnService/Chitra/internal/config"
 	"github.com/SoftwareOnService/Chitra/internal/domain"
@@ -28,22 +29,31 @@ type ObjectStore interface {
 }
 
 type API struct {
-	cfg     config.Config
-	store   repository.Store
-	authz   authz.Authorizer
-	objects ObjectStore
-	log     *slog.Logger
-	now     func() time.Time
+	cfg      config.Config
+	store    repository.Store
+	authz    authz.Authorizer
+	objects  ObjectStore
+	verifier authn.TokenVerifier
+	log      *slog.Logger
+	now      func() time.Time
 }
 
-func New(cfg config.Config, store repository.Store, authorizer authz.Authorizer, objects ObjectStore, logger *slog.Logger) *API {
+func New(
+	cfg config.Config,
+	store repository.Store,
+	authorizer authz.Authorizer,
+	objects ObjectStore,
+	verifier authn.TokenVerifier,
+	logger *slog.Logger,
+) *API {
 	return &API{
-		cfg:     cfg,
-		store:   store,
-		authz:   authorizer,
-		objects: objects,
-		log:     logger,
-		now:     time.Now,
+		cfg:      cfg,
+		store:    store,
+		authz:    authorizer,
+		objects:  objects,
+		verifier: verifier,
+		log:      logger,
+		now:      time.Now,
 	}
 }
 
@@ -51,7 +61,7 @@ func (a *API) Register(e *echo.Echo) {
 	e.GET("/healthz", a.health)
 	e.GET("/readyz", a.ready)
 
-	v1 := e.Group("/api/v1", Authentication(a.cfg))
+	v1 := e.Group("/api/v1", Authentication(a.cfg, a.verifier))
 	v1.POST("/folders", a.createFolder)
 	v1.GET("/folders/:id", a.getFolder)
 	v1.GET("/folders/:id/contents", a.listFolderContents)

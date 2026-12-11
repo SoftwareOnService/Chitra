@@ -14,9 +14,10 @@ type Config struct {
 	Environment string
 	HTTPAddr    string
 
-	AWSRegion      string
-	AWSEndpoint    string
-	MediaBucket    string
+	AWSRegion          string
+	AWSEndpoint        string
+	AWSPresignEndpoint string
+	MediaBucket        string
 	MetadataTable  string
 	ImageQueueURL  string
 	VideoQueueURL  string
@@ -31,6 +32,21 @@ type Config struct {
 	AuthzBackfillOnStartup   bool
 
 	AuthMode string
+
+	OIDCIssuer       string
+	OIDCDiscoveryURL string
+	OIDCAudience     string
+	OIDCOrgClaim    string
+	OIDCUserClaim   string
+	OIDCHTTPTimeout time.Duration
+
+	MaxJSONBodyBytes int64
+	RateLimitRPS     int
+	RateLimitBurst   int
+	// TrustProxyHeaders enables reading the real client IP from Cloudflare's
+	// CF-Connecting-IP header. Only enable when the API is reachable solely
+	// through the Cloudflare Tunnel.
+	TrustProxyHeaders bool
 
 	UploadURLTTL   time.Duration
 	DownloadURLTTL time.Duration
@@ -66,6 +82,16 @@ func Load() (Config, error) {
 		AuthzSyncCheckpointTable: getEnv("CHITRA_AUTHZ_SYNC_CHECKPOINT_TABLE", "chitra-local-authz-sync-checkpoints"),
 		AuthzBackfillOnStartup:   getBool("CHITRA_AUTHZ_BACKFILL_ON_STARTUP", true),
 		AuthMode:                 getEnv("CHITRA_AUTH_MODE", "development-header"),
+		OIDCIssuer:               getEnv("CHITRA_OIDC_ISSUER", ""),
+		OIDCDiscoveryURL:         getEnv("CHITRA_OIDC_DISCOVERY_URL", ""),
+		OIDCAudience:             getEnv("CHITRA_OIDC_AUDIENCE", ""),
+		OIDCOrgClaim:             getEnv("CHITRA_OIDC_ORG_CLAIM", "urn:zitadel:iam:org:id"),
+		OIDCUserClaim:            getEnv("CHITRA_OIDC_USER_CLAIM", "sub"),
+		OIDCHTTPTimeout:          getDuration("CHITRA_OIDC_HTTP_TIMEOUT", 10*time.Second),
+		MaxJSONBodyBytes:         getInt64("CHITRA_MAX_JSON_BODY_BYTES", 1<<20),
+		RateLimitRPS:             int(getInt64("CHITRA_RATE_LIMIT_RPS", 20)),
+		RateLimitBurst:           int(getInt64("CHITRA_RATE_LIMIT_BURST", 40)),
+		TrustProxyHeaders:        getBool("CHITRA_TRUST_PROXY_HEADERS", false),
 		UploadURLTTL:             getDuration("CHITRA_UPLOAD_URL_TTL", 15*time.Minute),
 		DownloadURLTTL:           getDuration("CHITRA_DOWNLOAD_URL_TTL", 5*time.Minute),
 		MaxUploadBytes:           getInt64("CHITRA_MAX_UPLOAD_BYTES", 5*1024*1024*1024*1024),
@@ -84,6 +110,7 @@ func Load() (Config, error) {
 
 	if cfg.Environment == "local" || cfg.Environment == "development" {
 		cfg.AWSEndpoint = getEnv("AWS_ENDPOINT_URL", "http://localhost:4566")
+		cfg.AWSPresignEndpoint = getEnv("CHITRA_S3_PRESIGN_ENDPOINT", "")
 	}
 	if cfg.Environment == "local" {
 		cfg.SpiceDBPlaintext = getBool("CHITRA_SPICEDB_PLAINTEXT", true)
@@ -133,6 +160,18 @@ func (c Config) Validate() error {
 	if c.MaxUploadBytes <= 0 || c.MaxUploadBytes > 5*1024*1024*1024*1024 {
 		errs = append(errs, errors.New("CHITRA_MAX_UPLOAD_BYTES must be between 1 byte and 5 TiB"))
 	}
+	if c.MaxJSONBodyBytes <= 0 {
+		errs = append(errs, errors.New("CHITRA_MAX_JSON_BODY_BYTES must be positive"))
+	}
+	if c.RateLimitRPS < 0 {
+		errs = append(errs, errors.New("CHITRA_RATE_LIMIT_RPS must not be negative"))
+	}
+	if c.RateLimitBurst < 0 {
+		errs = append(errs, errors.New("CHITRA_RATE_LIMIT_BURST must not be negative"))
+	}
+	if c.OIDCHTTPTimeout <= 0 {
+		errs = append(errs, errors.New("CHITRA_OIDC_HTTP_TIMEOUT must be positive"))
+	}
 	if c.WorkerPollWaitSeconds < 0 || c.WorkerPollWaitSeconds > 20 {
 		errs = append(errs, errors.New("CHITRA_WORKER_POLL_WAIT_SECONDS must be between 0 and 20"))
 	}
@@ -148,25 +187,64 @@ func (c Config) Validate() error {
 	if c.WorkerReconcileInterval <= 0 {
 		errs = append(errs, errors.New("CHITRA_WORKER_RECONCILE_INTERVAL must be positive"))
 	}
-	if c.ImageConcurrency < 1 || c.VideoConcurrency < 1 {
-		errs = append(errs, errors.New("worker concurrency must be positive"))
+	// At least one concurrency must be positive (workers set only their type)
+	if c.ImageConcurrency < 1 && c.VideoConcurrency < 1 {
+		errs = append(errs, errors.New("at least one worker concurrency (CHITRA_IMAGE_CONCURRENCY or CHITRA_VIDEO_CONCURRENCY) must be positive"))
 	}
 
 	isLocal := c.Environment == "local" || c.Environment == "development"
-	if isLocal {
-		if c.AuthMode != "development-header" {
-			errs = append(errs, errors.New("local environments require CHITRA_AUTH_MODE=development-header"))
+	switch c.AuthMode {
+	case "development-header":
+		if !isLocal {
+			errs = append(errs, errors.New("non-local environments require CHITRA_AUTH_MODE=oidc"))
 		}
+	case "oidc":
+		if c.OIDCIssuer == "" {
+			errs = append(errs, errors.New("CHITRA_OIDC_ISSUER is required when CHITRA_AUTH_MODE=oidc"))
+		} else if u, err := url.Parse(c.OIDCIssuer); err != nil || u.Scheme != "https" {
+			if !isLocal {
+				errs = append(errs, errors.New("CHITRA_OIDC_ISSUER must be an https URL"))
+			}
+		}
+		if c.OIDCDiscoveryURL != "" {
+			if u, err := url.Parse(c.OIDCDiscoveryURL); err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+				errs = append(errs, errors.New("CHITRA_OIDC_DISCOVERY_URL must be a valid http or https URL"))
+			} else if !isLocal && u.Scheme != "https" {
+				errs = append(errs, errors.New("CHITRA_OIDC_DISCOVERY_URL must be an https URL"))
+			}
+		}
+		if c.OIDCAudience == "" {
+			errs = append(errs, errors.New("CHITRA_OIDC_AUDIENCE is required when CHITRA_AUTH_MODE=oidc"))
+		}
+		if strings.TrimSpace(c.OIDCOrgClaim) == "" {
+			errs = append(errs, errors.New("CHITRA_OIDC_ORG_CLAIM must not be empty"))
+		}
+		if strings.TrimSpace(c.OIDCUserClaim) == "" {
+			errs = append(errs, errors.New("CHITRA_OIDC_USER_CLAIM must not be empty"))
+		}
+	default:
+		if isLocal {
+			errs = append(errs, errors.New("local environments require CHITRA_AUTH_MODE=development-header or oidc"))
+		} else {
+			errs = append(errs, errors.New("non-local environments require CHITRA_AUTH_MODE=oidc"))
+		}
+	}
+
+	if isLocal {
 		if c.AWSEndpoint == "" {
 			errs = append(errs, errors.New("local environments require AWS_ENDPOINT_URL"))
 		} else if err := validateLocalEndpoint(c.AWSEndpoint); err != nil {
 			errs = append(errs, err)
 		}
+		if c.AWSPresignEndpoint != "" {
+			if err := validateLocalEndpoint(c.AWSPresignEndpoint); err != nil {
+				errs = append(errs, err)
+			}
+		}
 		if c.SpiceDBPresharedKey == "chitra-local-key" && c.Environment == "development" {
 			errs = append(errs, errors.New("development must not use the default local SpiceDB key"))
 		}
 	} else {
-		errs = append(errs, errors.New("non-local startup is disabled until a production authenticator is implemented"))
 		if c.SpiceDBPlaintext {
 			errs = append(errs, errors.New("CHITRA_SPICEDB_PLAINTEXT must be false outside local environments"))
 		}
@@ -193,7 +271,7 @@ func validateLocalEndpoint(raw string) error {
 		return errors.New("AWS_ENDPOINT_URL must use http or https")
 	}
 	switch host {
-	case "localhost", "127.0.0.1", "::1", "localhost.floci.io", "floci":
+	case "localhost", "127.0.0.1", "::1", "localhost.floci.io", "floci", "host.docker.internal":
 		return nil
 	default:
 		return fmt.Errorf("AWS_ENDPOINT_URL host %q is not an approved local emulator host", host)

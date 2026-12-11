@@ -58,9 +58,24 @@ interface AssetURL {
   expires_at: string
 }
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
-const ORG_ID = import.meta.env.VITE_CHITRA_ORG_ID ?? 'local-org'
-const USER_ID = import.meta.env.VITE_CHITRA_USER_ID ?? 'local-user'
+import { readOidcSettings, runtimeEnv } from '@/lib/auth-config'
+
+const env = runtimeEnv()
+const API_BASE = env.VITE_API_BASE_URL ?? ''
+const ORG_ID = env.VITE_CHITRA_ORG_ID ?? 'local-org'
+const USER_ID = env.VITE_CHITRA_USER_ID ?? 'local-user'
+const OIDC_ENABLED = readOidcSettings(env, typeof window !== 'undefined' ? window.location.origin : 'http://localhost') !== null
+
+let accessTokenProvider: () => Promise<string | null> = async () => null
+
+/** Registers the OIDC access-token source used for every API request. */
+export function setAccessTokenProvider(provider: () => Promise<string | null>) {
+  accessTokenProvider = provider
+}
+
+export function isOidcEnabled() {
+  return OIDC_ENABLED
+}
 
 export class ApiError extends Error {
   readonly status: number
@@ -77,8 +92,18 @@ const wait = (milliseconds: number) =>
 
 async function apiRequest<T>(path: string, init: RequestInit = {}, attempt = 0): Promise<T> {
   const headers = new Headers(init.headers)
-  headers.set('X-Chitra-Org-ID', ORG_ID)
-  headers.set('X-Chitra-User-ID', USER_ID)
+  const token = await accessTokenProvider()
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`)
+  } else if (OIDC_ENABLED) {
+    window.dispatchEvent(new Event('chitra:unauthorized'))
+    throw new ApiError('Your session has expired. Please sign in again.', 401)
+  } else {
+    // Local development only: the API trusts these headers in
+    // development-header mode. They are never sent when OIDC is configured.
+    headers.set('X-Chitra-Org-ID', ORG_ID)
+    headers.set('X-Chitra-User-ID', USER_ID)
+  }
   if (init.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
@@ -91,6 +116,9 @@ async function apiRequest<T>(path: string, init: RequestInit = {}, attempt = 0):
   }
 
   if (!response.ok) {
+    if (response.status === 401 && OIDC_ENABLED) {
+      window.dispatchEvent(new Event('chitra:unauthorized'))
+    }
     const body = await response.json().catch(() => null) as { message?: string } | null
     const message = body?.message ?? `Request failed with status ${response.status}`
     if (response.status === 409 && message.includes('authorization is synchronizing') && attempt < 6) {

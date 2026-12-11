@@ -4,6 +4,7 @@ import {
 } from 'lucide-react'
 import { AssetCard } from '@/components/asset-card'
 import { AssetInspector } from '@/components/asset-inspector'
+import { useAuth } from '@/components/auth-provider'
 import { Brand } from '@/components/brand'
 import { FolderCard } from '@/components/folder-card'
 import { LibraryTable } from '@/components/library-table'
@@ -31,9 +32,11 @@ import { Toaster, toast } from '@/components/ui/toast'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ApiError, api, downloadOriginal, type Asset, type Folder, type FolderContents } from '@/lib/api'
+import { displayName, initials } from '@/lib/auth'
+import { runtimeEnv } from '@/lib/auth-config'
 import { formatBytes } from '@/lib/format'
 
-const ROOT_FOLDER_ID = import.meta.env.VITE_ROOT_FOLDER_ID ?? '01ARZ3NDEKTSV4RRFFQ69G5FAV'
+const ROOT_FOLDER_ID = runtimeEnv().VITE_ROOT_FOLDER_ID ?? '01ARZ3NDEKTSV4RRFFQ69G5FAV'
 const EMPTY_CONTENTS: FolderContents = { folders: [], assets: [] }
 const sortItems = [
   { label: 'Newest first', value: 'newest' },
@@ -52,6 +55,7 @@ function normalizeContents(contents: FolderContents): FolderContents {
 }
 
 export default function App() {
+  const { user, oidc, signOut } = useAuth()
   const [currentFolderId, setCurrentFolderId] = useState(ROOT_FOLDER_ID)
   const [currentFolder, setCurrentFolder] = useState<Folder>()
   const [contents, setContents] = useState<FolderContents>(EMPTY_CONTENTS)
@@ -269,6 +273,10 @@ export default function App() {
       failedCount={failedCount}
       totalBytes={totalBytes}
       connected={connected}
+      userName={displayName(user)}
+      userInitials={initials(user)}
+      authModeLabel={oidc ? 'SSO' : 'Local'}
+      onSignOut={oidc ? () => void signOut() : undefined}
       onNavigate={openFolder}
       onRoot={goRoot}
       onScope={(nextScope) => { setScope(nextScope); setMobileNavOpen(false) }}

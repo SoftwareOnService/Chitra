@@ -49,11 +49,18 @@ func New(ctx context.Context, cfg chitraconfig.Config) (*Clients, error) {
 	s3Client := s3.NewFromConfig(awsCfg, func(o *s3.Options) {
 		o.UsePathStyle = cfg.S3UsePathStyle
 	})
+	presignS3Client := s3Client
+	if cfg.AWSPresignEndpoint != "" {
+		presignS3Client = s3.NewFromConfig(awsCfg, func(o *s3.Options) {
+			o.UsePathStyle = cfg.S3UsePathStyle
+			o.BaseEndpoint = aws.String(cfg.AWSPresignEndpoint)
+		})
+	}
 
 	return &Clients{
 		Config:          awsCfg,
 		S3:              s3Client,
-		S3Presign:       s3.NewPresignClient(s3Client),
+		S3Presign:       s3.NewPresignClient(presignS3Client),
 		DynamoDB:        dynamodb.NewFromConfig(awsCfg),
 		DynamoDBStreams: dynamodbstreams.NewFromConfig(awsCfg),
 		SQS:             sqs.NewFromConfig(awsCfg),

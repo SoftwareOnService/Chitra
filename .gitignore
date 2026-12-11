@@ -9,7 +9,7 @@ override.tf
 override.tf.json
 *_override.tf
 *_override.tf.json
-
+docs/
 # Local environment and secrets
 .env
 .env.*
@@ -30,3 +30,4 @@ override.tf.json
 .DS_Store
 Thumbs.db
 .gstack/
+zitadel-bootstrap

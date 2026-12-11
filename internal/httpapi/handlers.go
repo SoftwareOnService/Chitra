@@ -107,8 +107,11 @@ func (a *API) listFolderContents(c *echo.Context) error {
 	limit := int32(100)
 	if rawLimit := c.Request().URL.Query().Get("limit"); rawLimit != "" {
 		parsed, err := strconv.ParseInt(rawLimit, 10, 32)
-		if err != nil || parsed < 1 || parsed > 100 {
-			return echo.NewHTTPError(http.StatusBadRequest, "limit must be between 1 and 100")
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "limit should be a integer.")
+		}
+		if parsed < 1 || parsed > 100 {
+			return echo.NewHTTPError(http.StatusBadRequest, "limit should be between 1 and 100.")
 		}
 		limit = int32(parsed)
 	}
@@ -323,6 +326,9 @@ func (a *API) getAssetURL(c *echo.Context) error {
 		}
 		disposition = "inline"
 	case "original":
+		if asset.Status != domain.AssetReady {
+			return echo.NewHTTPError(http.StatusConflict, "original is not available until processing completes")
+		}
 		if _, err := a.objects.Head(c.Request().Context(), asset.OriginalKey); err != nil {
 			if errors.Is(err, storage.ErrObjectNotFound) {
 				return echo.NewHTTPError(http.StatusConflict, "upload is not complete")
