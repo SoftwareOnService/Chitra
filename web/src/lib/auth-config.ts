@@ -1,8 +1,31 @@
 export interface OidcEnv {
   VITE_OIDC_ISSUER?: string
   VITE_OIDC_CLIENT_ID?: string
+  VITE_OIDC_AUDIENCE?: string
   VITE_OIDC_GOOGLE_IDP_ID?: string
   VITE_OIDC_SCOPE?: string
+  VITE_API_BASE_URL?: string
+  VITE_CHITRA_ORG_ID?: string
+  VITE_CHITRA_USER_ID?: string
+  VITE_ROOT_FOLDER_ID?: string
+}
+
+/**
+ * Returns Vite build-time env merged with runtime container env injected via
+ * /config.js (window.__CHITRA_ENV__). Non-empty runtime values take precedence.
+ */
+export function runtimeEnv(): OidcEnv {
+  const buildEnv = import.meta.env as OidcEnv
+  const injected = typeof window !== 'undefined' ? window.__CHITRA_ENV__ : undefined
+  if (!injected) return buildEnv
+
+  const merged: Record<string, string | undefined> = { ...buildEnv }
+  for (const [key, value] of Object.entries(injected)) {
+    if (typeof value === 'string' && value.trim() !== '') {
+      merged[key] = value
+    }
+  }
+  return merged as OidcEnv
 }
 
 export interface OidcSettings {
@@ -31,11 +54,18 @@ export function readOidcSettings(env: OidcEnv, origin: string): OidcSettings | n
   const clientId = env.VITE_OIDC_CLIENT_ID?.trim() ?? ''
   if (!issuer || !clientId) return null
 
+  const explicitScope = env.VITE_OIDC_SCOPE?.trim()
+  const audience = env.VITE_OIDC_AUDIENCE?.trim()
+  const scope = explicitScope
+    || (audience
+      ? `${DEFAULT_SCOPE} urn:zitadel:iam:org:project:id:${audience}:aud urn:zitadel:iam:org:id`
+      : DEFAULT_SCOPE)
+
   return {
     issuer,
     clientId,
     googleIdpId: env.VITE_OIDC_GOOGLE_IDP_ID?.trim() ?? '',
-    scope: env.VITE_OIDC_SCOPE?.trim() || DEFAULT_SCOPE,
+    scope,
     redirectUri: `${origin}${CALLBACK_PATH}`,
     silentRedirectUri: `${origin}${SILENT_CALLBACK_PATH}`,
     postLogoutRedirectUri: `${origin}/`,

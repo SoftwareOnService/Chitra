@@ -1,12 +1,14 @@
-import { useState } from 'react'
-import { ArrowRight, Check, Folder, Image as ImageIcon, Play, ShieldCheck } from 'lucide-react'
+import { useState, type FormEvent } from 'react'
+import { ArrowRight, Check, Folder, Image as ImageIcon, Mail, Play } from 'lucide-react'
 import { Brand } from '@/components/brand'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
 
 interface SignInPageProps {
   onGoogle: () => Promise<void>
-  onEmail: () => Promise<void>
+  onEmail: (email?: string) => Promise<void>
   googleEnabled?: boolean
   emailEnabled?: boolean
 }
@@ -24,17 +26,23 @@ function GoogleMark() {
 
 export function SignInPage({ onGoogle, onEmail, googleEnabled = true, emailEnabled = true }: SignInPageProps) {
   const [busy, setBusy] = useState<'google' | 'email' | null>(null)
+  const [email, setEmail] = useState('')
   const [error, setError] = useState('')
 
   async function start(provider: 'google' | 'email') {
     setBusy(provider)
     setError('')
     try {
-      await (provider === 'google' ? onGoogle() : onEmail())
+      await (provider === 'google' ? onGoogle() : onEmail(email))
     } catch (reason) {
       setBusy(null)
       setError(reason instanceof Error ? reason.message : 'Could not start the sign-in flow. Try again.')
     }
+  }
+
+  function handleEmailSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    void start('email')
   }
 
   return (
@@ -63,7 +71,7 @@ export function SignInPage({ onGoogle, onEmail, googleEnabled = true, emailEnabl
               Sign in to review originals, share previews, and keep your studio&apos;s library in sync across the team.
             </p>
 
-            <div className="mt-8 flex flex-col gap-2.5">
+            <div className="mt-8 flex flex-col gap-3">
               {googleEnabled && (
                 <Button
                   type="button"
@@ -78,18 +86,43 @@ export function SignInPage({ onGoogle, onEmail, googleEnabled = true, emailEnabl
                   {busy !== 'google' && <ArrowRight className="ml-auto size-4 text-muted-foreground" />}
                 </Button>
               )}
+              {googleEnabled && emailEnabled && (
+                <div className="relative my-1 flex items-center">
+                  <div className="w-full border-t" />
+                  <span className="shrink-0 bg-background px-3 text-[11px] uppercase tracking-wider text-muted-foreground">
+                    or with email &amp; password
+                  </span>
+                  <div className="w-full border-t" />
+                </div>
+              )}
               {emailEnabled && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="h-11 w-full justify-center gap-2 text-sm text-muted-foreground"
-                  disabled={busy !== null}
-                  aria-busy={busy === 'email'}
-                  onClick={() => void start('email')}
-                >
-                  {busy === 'email' ? <Spinner /> : <ShieldCheck className="size-4" />}
-                  Use your work email
-                </Button>
+                <form onSubmit={handleEmailSubmit} className="flex flex-col gap-2.5">
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="signin-email" className="text-xs font-medium text-muted-foreground">
+                      Email or username
+                    </Label>
+                    <Input
+                      id="signin-email"
+                      type="text"
+                      autoComplete="username"
+                      placeholder="name@company.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      disabled={busy !== null}
+                      className="h-11 bg-card"
+                    />
+                  </div>
+                  <Button
+                    type="submit"
+                    className="h-11 w-full justify-center gap-2 text-sm font-medium"
+                    disabled={busy !== null}
+                    aria-busy={busy === 'email'}
+                  >
+                    {busy === 'email' ? <Spinner /> : <Mail className="size-4" />}
+                    Continue with email &amp; password
+                    {busy !== 'email' && <ArrowRight className="ml-auto size-4 opacity-70" />}
+                  </Button>
+                </form>
               )}
             </div>
 

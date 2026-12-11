@@ -50,13 +50,16 @@ func main() {
 
 	var verifier authn.TokenVerifier
 	if cfg.AuthMode == "oidc" {
-		v, err := authn.NewOIDCVerifier(
+		v, err := authn.NewOIDCVerifierWithRetry(
 			ctx,
 			cfg.OIDCIssuer,
+			cfg.OIDCDiscoveryURL,
 			cfg.OIDCAudience,
 			cfg.OIDCOrgClaim,
 			cfg.OIDCUserClaim,
 			cfg.OIDCHTTPTimeout,
+			10,              // max retries
+			3*time.Second,   // base delay
 		)
 		if err != nil {
 			logger.Error("create OIDC verifier", "error", err)

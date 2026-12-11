@@ -50,9 +50,10 @@ func main() {
 		orgID := flags.String("org", "local-org", "organization id")
 		userID := flags.String("user", "local-user", "user id")
 		folderID := flags.String("folder-id", defaultRootFolderID, "root folder ULID")
+		relation := flags.String("relation", "editor", "root folder relation (editor or viewer)")
 		schemaPath := flags.String("schema", "authz/schema.zed", "path to schema.zed")
 		_ = flags.Parse(os.Args[2:])
-		if err := bootstrap(ctx, cfg, *schemaPath, *orgID, *userID, *folderID); err != nil {
+		if err := bootstrap(ctx, cfg, *schemaPath, *orgID, *userID, *folderID, *relation); err != nil {
 			logger.Error("bootstrap local", "error", err)
 			os.Exit(1)
 		}
@@ -79,9 +80,12 @@ func writeSchema(ctx context.Context, cfg config.Config, schemaPath string) erro
 	return authorizer.WriteSchema(ctx, string(schema))
 }
 
-func bootstrap(ctx context.Context, cfg config.Config, schemaPath, orgID, userID, folderID string) error {
+func bootstrap(ctx context.Context, cfg config.Config, schemaPath, orgID, userID, folderID, relation string) error {
 	if _, err := ulid.Parse(folderID); err != nil {
 		return fmt.Errorf("invalid folder id: %w", err)
+	}
+	if relation != "editor" && relation != "viewer" {
+		return fmt.Errorf("invalid relation %q: must be editor or viewer", relation)
 	}
 	if err := writeSchema(ctx, cfg, schemaPath); err != nil {
 		return err
@@ -111,7 +115,7 @@ func bootstrap(ctx context.Context, cfg config.Config, schemaPath, orgID, userID
 		OrgID:        orgID,
 		ResourceType: "folder",
 		ResourceID:   folderID,
-		Relation:     "editor",
+		Relation:     relation,
 		SubjectType:  "user",
 		SubjectID:    userID,
 		Grant:        true,

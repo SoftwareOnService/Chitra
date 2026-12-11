@@ -1,7 +1,7 @@
 import { UserManager, WebStorageStateStore, type User } from 'oidc-client-ts'
-import { googleIdpScope, readOidcSettings } from '@/lib/auth-config'
+import { googleIdpScope, readOidcSettings, runtimeEnv } from '@/lib/auth-config'
 
-const settings = readOidcSettings(import.meta.env, window.location.origin)
+const settings = readOidcSettings(runtimeEnv(), window.location.origin)
 
 export const oidcEnabled = settings !== null
 export const oidcSettings = settings
@@ -51,9 +51,10 @@ export async function signInWithGoogle(): Promise<void> {
   })
 }
 
-export async function signInWithEmail(): Promise<void> {
+export async function signInWithEmail(loginHint?: string): Promise<void> {
   if (!userManager) return
-  await userManager.signinRedirect()
+  const trimmed = loginHint?.trim()
+  await userManager.signinRedirect(trimmed ? { extraQueryParams: { login_hint: trimmed } } : undefined)
 }
 
 export async function signOut(): Promise<void> {

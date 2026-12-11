@@ -22,8 +22,8 @@ variable "aws_endpoint" {
   default     = "http://localhost:4566"
 
   validation {
-    condition     = can(regex("^https?://(localhost|127\\.0\\.0\\.1|localhost\\.floci\\.io)(:\\d+)?$", var.aws_endpoint))
-    error_message = "Only a loopback Floci endpoint is allowed for this local configuration."
+    condition     = can(regex("^https?://(localhost|127\\.0\\.0\\.1|localhost\\.floci\\.io|floci)(:\\d+)?$", var.aws_endpoint))
+    error_message = "Only a local Floci endpoint is allowed for this local configuration."
   }
 }
 

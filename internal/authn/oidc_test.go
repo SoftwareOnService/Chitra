@@ -238,3 +238,72 @@ func TestStringClaimRejectsNonStrings(t *testing.T) {
 	assert.Empty(t, stringClaim(map[string]any{"key": 42}, "key"))
 	assert.Empty(t, stringClaim(map[string]any{}, "key"))
 }
+
+func TestOIDCVerifierWithDiscoveryURL(t *testing.T) {
+	idp := newFakeIDP(t)
+	publicIssuer := "http://localhost:8081"
+	var seenHosts []string
+
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenHosts = append(seenHosts, r.Host)
+		switch r.URL.Path {
+		case "/.well-known/openid-configuration":
+			writeJSON(t, w, map[string]any{
+				"issuer":                                publicIssuer,
+				"authorization_endpoint":                publicIssuer + "/authorize",
+				"token_endpoint":                        publicIssuer + "/token",
+				"jwks_uri":                              publicIssuer + "/jwks",
+				"response_types_supported":              []string{"code"},
+				"subject_types_supported":               []string{"public"},
+				"id_token_signing_alg_values_supported": []string{"RS256"},
+			})
+		case "/jwks":
+			resp, err := http.Get(idp.server.URL + "/jwks")
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			w.Header().Set("Content-Type", "application/json")
+			var body any
+			require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+			writeJSON(t, w, body)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(proxy.Close)
+
+	verifier, err := NewOIDCVerifierWithDiscovery(
+		context.Background(),
+		publicIssuer,
+		proxy.URL,
+		testAudience,
+		"urn:zitadel:iam:org:id",
+		"sub",
+		5*time.Second,
+	)
+	require.NoError(t, err)
+
+	token := idp.sign(t, idp.claims(map[string]any{"iss": publicIssuer}))
+	claims, err := verifier.Verify(context.Background(), token)
+	require.NoError(t, err)
+	assert.Equal(t, "user-1", claims.Subject)
+	assert.Equal(t, "org-1", claims.OrgID)
+	assert.Equal(t, []string{"localhost:8081", "localhost:8081"}, seenHosts)
+}
+
+func TestOIDCVerifierFallsBackToZitadelProjectRolesOrg(t *testing.T) {
+	idp := newFakeIDP(t)
+	verifier := newVerifier(t, idp)
+	claimsMap := idp.claims(map[string]any{
+		"urn:zitadel:iam:org:project:roles": map[string]any{
+			"chitra_admin": map[string]any{
+				"403180533221228549": "atelier-studio.localhost",
+			},
+		},
+	})
+	delete(claimsMap, "urn:zitadel:iam:org:id")
+
+	claims, err := verifier.Verify(context.Background(), idp.sign(t, claimsMap))
+	require.NoError(t, err)
+	assert.Equal(t, "user-1", claims.Subject)
+	assert.Equal(t, "403180533221228549", claims.OrgID)
+}

@@ -39,6 +39,11 @@ coverage.out
 .docker/
 docker-compose.override.yml
 
+# Local env & secrets (never send to Docker build context)
+.env
+.env.*
+zitadel-bootstrap/
+
 # Git
 .git/
 .gitignore

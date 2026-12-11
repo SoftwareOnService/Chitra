@@ -1,6 +1,9 @@
 services:
   floci:
     image: floci/floci:latest
+    environment:
+      - FLOCI_HOSTNAME=floci
+      - FLOCI_STORAGE_PERSISTENT=true
     ports:
       # Internal emulator only; never expose it through the tunnel.
       - "127.0.0.1:4566:4566"
@@ -18,9 +21,8 @@ services:
       - --skip-release-check
     ports:
       # SpiceDB must never be reachable from the public internet.
-      - "127.0.0.1:50051:50051"
+      - "127.0.0.1:50052:50051"
       - "127.0.0.1:9090:9090"
-
   # Optional local identity provider for testing the OIDC flow.
   # Start with: docker compose --profile idp up
   zitadel-db:
@@ -32,16 +34,15 @@ services:
     volumes:
       - zitadel-db-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U zitadel -d zitadel"]
+      test: [ "CMD-SHELL", "pg_isready -U zitadel -d zitadel" ]
       interval: 5s
       timeout: 3s
       retries: 20
-    profiles: ["idp"]
-  
+    profiles: ["idp", "full"]
 
   zitadel:
     image: ghcr.io/zitadel/zitadel:latest
-    command: ["start-from-init", "--masterkey", "${ZITADEL_MASTERKEY:-01234567890123456789012345678901}", "--tlsMode", "disabled", "--steps", "/steps/zitadel-steps.yaml"]    
+    command: [ "start-from-init", "--masterkey", "${ZITADEL_MASTERKEY:-01234567890123456789012345678901}", "--tlsMode", "disabled", "--steps", "/steps/zitadel-steps.yaml" ]
     environment:
       ZITADEL_DATABASE_POSTGRES_HOST: zitadel-db
       ZITADEL_DATABASE_POSTGRES_PORT: 5432
@@ -52,6 +53,8 @@ services:
       ZITADEL_DATABASE_POSTGRES_ADMIN_PASSWORD: ${ZITADEL_DB_PASSWORD:-zitadel-local}
       ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE: disable
       ZITADEL_EXTERNALSECURE: "false"
+      # Use localhost as the external domain. From host browser: localhost:8081
+      # From containers: host.docker.internal:8081 (extra_hosts maps to host gateway)
       ZITADEL_EXTERNALDOMAIN: localhost
       ZITADEL_EXTERNALPORT: 8081
       ZITADEL_TLS_ENABLED: "false"
@@ -61,7 +64,11 @@ services:
       ZITADEL_FIRSTINSTANCE_ORG_HUMAN_EMAIL_ADDRESS: admin@example.com
       ZITADEL_FIRSTINSTANCE_ORG_HUMAN_FIRSTNAME: Studio
       ZITADEL_FIRSTINSTANCE_ORG_HUMAN_LASTNAME: Admin
-      ZITADEL_FIRSTINSTANCE_LOGINCLIENTPATPATH: "./zitadel-bootstrap:/current-dir"
+      ZITADEL_FIRSTINSTANCE_LOGINCLIENTPATPATH: /current-dir/login-client.pat
+      ZITADEL_FIRSTINSTANCE_PATPATH: /current-dir/admin.pat
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_USERNAME: zitadel-admin-sa
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_NAME: Admin SA
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_PAT_EXPIRATIONDATE: "2099-01-01T00:00:00Z"
       ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORDCHANGEREQUIRED: "false"
       ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED: "false"
       ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_BASEURI: "http://localhost:3000/ui/v2/login"
@@ -69,15 +76,13 @@ services:
       ZITADEL_OIDC_DEFAULTLOGOUTURLV2: "http://localhost:3000/ui/v2/login/logout?post_logout_redirect="
     volumes:
       - ./zitadel-bootstrap:/current-dir
-    
+      - ./steps:/steps:ro
     ports:
       - "127.0.0.1:8081:8080"
     depends_on:
       zitadel-db:
         condition: service_healthy
-    profiles: ["idp"]
-
-
+    profiles: ["idp", "full"]
 
   # zitadel-login:
   #   image: ghcr.io/zitadel/zitadel-login:latest
@@ -118,7 +123,8 @@ services:
       - CHITRA_HTTP_ADDR=:8080
       - CHITRA_AUTH_MODE=${CHITRA_AUTH_MODE:-development-header}
       - AWS_REGION=${AWS_REGION}
-      - AWS_ENDPOINT_URL=http://host.docker.internal:4566
+      - AWS_ENDPOINT_URL=http://floci:4566
+      - CHITRA_S3_PRESIGN_ENDPOINT=${CHITRA_S3_PRESIGN_ENDPOINT:-http://localhost:4566}
       - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
       - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
       - CHITRA_S3_PATH_STYLE=${CHITRA_S3_PATH_STYLE}
@@ -126,13 +132,15 @@ services:
       - CHITRA_METADATA_TABLE=${CHITRA_METADATA_TABLE}
       - CHITRA_IMAGE_QUEUE_URL=${CHITRA_IMAGE_QUEUE_URL}
       - CHITRA_VIDEO_QUEUE_URL=${CHITRA_VIDEO_QUEUE_URL}
-      - CHITRA_SPICEDB_ENDPOINT=host.docker.internal:50051
+      - CHITRA_SPICEDB_ENDPOINT=host.docker.internal:50052
       - CHITRA_SPICEDB_PRESHARED_KEY=${CHITRA_SPICEDB_PRESHARED_KEY}
       - CHITRA_SPICEDB_PLAINTEXT=${CHITRA_SPICEDB_PLAINTEXT}
       - CHITRA_AUTHZ_SYNC_CHECKPOINT_TABLE=${CHITRA_AUTHZ_SYNC_CHECKPOINT_TABLE}
       - CHITRA_AUTHZ_BACKFILL_ON_STARTUP=${CHITRA_AUTHZ_BACKFILL_ON_STARTUP}
       - CHITRA_METADATA_STREAM_ARN=${CHITRA_METADATA_STREAM_ARN}
-      - CHITRA_OIDC_ISSUER=${CHITRA_OIDC_ISSUER}
+      # Public issuer must match token iss claim; discovery URL routes container traffic to Zitadel.
+      - CHITRA_OIDC_ISSUER=${CHITRA_OIDC_ISSUER:-http://localhost:8081}
+      - CHITRA_OIDC_DISCOVERY_URL=${CHITRA_OIDC_DISCOVERY_URL:-http://zitadel:8080}
       - CHITRA_OIDC_AUDIENCE=${CHITRA_OIDC_AUDIENCE}
       - CHITRA_OIDC_ORG_CLAIM=${CHITRA_OIDC_ORG_CLAIM}
       - CHITRA_OIDC_USER_CLAIM=${CHITRA_OIDC_USER_CLAIM}
@@ -161,14 +169,15 @@ services:
     environment:
       - CHITRA_ENV=local
       - AWS_REGION=${AWS_REGION}
-      - AWS_ENDPOINT_URL=http://host.docker.internal:4566
+      - AWS_ENDPOINT_URL=http://floci:4566
+      - CHITRA_S3_PRESIGN_ENDPOINT=${CHITRA_S3_PRESIGN_ENDPOINT:-http://localhost:4566}
       - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
       - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
       - CHITRA_METADATA_TABLE=${CHITRA_METADATA_TABLE}
       - CHITRA_AUTHZ_SYNC_CHECKPOINT_TABLE=${CHITRA_AUTHZ_SYNC_CHECKPOINT_TABLE}
       - CHITRA_AUTHZ_BACKFILL_ON_STARTUP=${CHITRA_AUTHZ_BACKFILL_ON_STARTUP}
       - CHITRA_METADATA_STREAM_ARN=${CHITRA_METADATA_STREAM_ARN}
-      - CHITRA_SPICEDB_ENDPOINT=host.docker.internal:50051
+      - CHITRA_SPICEDB_ENDPOINT=host.docker.internal:50052
       - CHITRA_SPICEDB_PRESHARED_KEY=${CHITRA_SPICEDB_PRESHARED_KEY}
       - CHITRA_SPICEDB_PLAINTEXT=${CHITRA_SPICEDB_PLAINTEXT}
     depends_on:
@@ -183,17 +192,18 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.worker
-    command: ["--media-type", "image"]
+    command: [ "--media-type", "image" ]
     environment:
       - CHITRA_ENV=local
       - AWS_REGION=${AWS_REGION}
-      - AWS_ENDPOINT_URL=http://host.docker.internal:4566
+      - AWS_ENDPOINT_URL=http://floci:4566
+      - CHITRA_S3_PRESIGN_ENDPOINT=${CHITRA_S3_PRESIGN_ENDPOINT:-http://localhost:4566}
       - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
       - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
       - CHITRA_S3_PATH_STYLE=${CHITRA_S3_PATH_STYLE}
       - CHITRA_MEDIA_BUCKET=${CHITRA_MEDIA_BUCKET}
       - CHITRA_IMAGE_QUEUE_URL=${CHITRA_IMAGE_QUEUE_URL}
-      - CHITRA_SPICEDB_ENDPOINT=host.docker.internal:50051
+      - CHITRA_SPICEDB_ENDPOINT=host.docker.internal:50052
       - CHITRA_SPICEDB_PRESHARED_KEY=${CHITRA_SPICEDB_PRESHARED_KEY}
       - CHITRA_SPICEDB_PLAINTEXT=${CHITRA_SPICEDB_PLAINTEXT}
       - CHITRA_IMAGE_CONCURRENCY=${CHITRA_IMAGE_CONCURRENCY}
@@ -219,17 +229,18 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.worker
-    command: ["--media-type", "video"]
+    command: [ "--media-type", "video" ]
     environment:
       - CHITRA_ENV=local
       - AWS_REGION=${AWS_REGION}
-      - AWS_ENDPOINT_URL=http://host.docker.internal:4566
+      - AWS_ENDPOINT_URL=http://floci:4566
+      - CHITRA_S3_PRESIGN_ENDPOINT=${CHITRA_S3_PRESIGN_ENDPOINT:-http://localhost:4566}
       - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
       - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
       - CHITRA_S3_PATH_STYLE=${CHITRA_S3_PATH_STYLE}
       - CHITRA_MEDIA_BUCKET=${CHITRA_MEDIA_BUCKET}
       - CHITRA_VIDEO_QUEUE_URL=${CHITRA_VIDEO_QUEUE_URL}
-      - CHITRA_SPICEDB_ENDPOINT=host.docker.internal:50051
+      - CHITRA_SPICEDB_ENDPOINT=host.docker.internal:50052
       - CHITRA_SPICEDB_PRESHARED_KEY=${CHITRA_SPICEDB_PRESHARED_KEY}
       - CHITRA_SPICEDB_PLAINTEXT=${CHITRA_SPICEDB_PLAINTEXT}
       - CHITRA_IMAGE_CONCURRENCY=0
@@ -258,14 +269,15 @@ services:
     environment:
       - CHITRA_ENV=local
       - AWS_REGION=${AWS_REGION}
-      - AWS_ENDPOINT_URL=http://host.docker.internal:4566
+      - AWS_ENDPOINT_URL=http://floci:4566
+      - CHITRA_S3_PRESIGN_ENDPOINT=${CHITRA_S3_PRESIGN_ENDPOINT:-http://localhost:4566}
       - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
       - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
       - CHITRA_METADATA_TABLE=${CHITRA_METADATA_TABLE}
       - CHITRA_AUTHZ_SYNC_CHECKPOINT_TABLE=${CHITRA_AUTHZ_SYNC_CHECKPOINT_TABLE}
       - CHITRA_AUTHZ_BACKFILL_ON_STARTUP=${CHITRA_AUTHZ_BACKFILL_ON_STARTUP}
       - CHITRA_METADATA_STREAM_ARN=${CHITRA_METADATA_STREAM_ARN}
-      - CHITRA_SPICEDB_ENDPOINT=host.docker.internal:50051
+      - CHITRA_SPICEDB_ENDPOINT=host.docker.internal:50052
       - CHITRA_SPICEDB_PRESHARED_KEY=${CHITRA_SPICEDB_PRESHARED_KEY}
       - CHITRA_SPICEDB_PLAINTEXT=${CHITRA_SPICEDB_PLAINTEXT}
     depends_on:
@@ -273,7 +285,27 @@ services:
       - spicedb
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    profiles: ["admin"]
+    profiles: [ "admin" ]
+
+  # Web Frontend (React + Vite + Nginx)
+  # Start with: docker compose up web
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    environment:
+      - VITE_OIDC_ISSUER=${VITE_OIDC_ISSUER:-http://localhost:8081}
+      - VITE_OIDC_CLIENT_ID=${VITE_OIDC_CLIENT_ID:-}
+      - VITE_OIDC_AUDIENCE=${VITE_OIDC_AUDIENCE:-}
+      - VITE_OIDC_SCOPE=${VITE_OIDC_SCOPE:-}
+      - VITE_OIDC_GOOGLE_IDP_ID=${VITE_OIDC_GOOGLE_IDP_ID:-}
+      - VITE_API_BASE_URL=${VITE_API_BASE_URL:-}
+      - VITE_ROOT_FOLDER_ID=${VITE_ROOT_FOLDER_ID:-}
+    ports:
+      - "127.0.0.1:5173:5173"
+    depends_on:
+      - api
+    profiles: ["frontend", "full"]
 
 volumes:
   floci-data:

@@ -14,9 +14,10 @@ type Config struct {
 	Environment string
 	HTTPAddr    string
 
-	AWSRegion      string
-	AWSEndpoint    string
-	MediaBucket    string
+	AWSRegion          string
+	AWSEndpoint        string
+	AWSPresignEndpoint string
+	MediaBucket        string
 	MetadataTable  string
 	ImageQueueURL  string
 	VideoQueueURL  string
@@ -32,8 +33,9 @@ type Config struct {
 
 	AuthMode string
 
-	OIDCIssuer      string
-	OIDCAudience    string
+	OIDCIssuer       string
+	OIDCDiscoveryURL string
+	OIDCAudience     string
 	OIDCOrgClaim    string
 	OIDCUserClaim   string
 	OIDCHTTPTimeout time.Duration
@@ -81,6 +83,7 @@ func Load() (Config, error) {
 		AuthzBackfillOnStartup:   getBool("CHITRA_AUTHZ_BACKFILL_ON_STARTUP", true),
 		AuthMode:                 getEnv("CHITRA_AUTH_MODE", "development-header"),
 		OIDCIssuer:               getEnv("CHITRA_OIDC_ISSUER", ""),
+		OIDCDiscoveryURL:         getEnv("CHITRA_OIDC_DISCOVERY_URL", ""),
 		OIDCAudience:             getEnv("CHITRA_OIDC_AUDIENCE", ""),
 		OIDCOrgClaim:             getEnv("CHITRA_OIDC_ORG_CLAIM", "urn:zitadel:iam:org:id"),
 		OIDCUserClaim:            getEnv("CHITRA_OIDC_USER_CLAIM", "sub"),
@@ -107,6 +110,7 @@ func Load() (Config, error) {
 
 	if cfg.Environment == "local" || cfg.Environment == "development" {
 		cfg.AWSEndpoint = getEnv("AWS_ENDPOINT_URL", "http://localhost:4566")
+		cfg.AWSPresignEndpoint = getEnv("CHITRA_S3_PRESIGN_ENDPOINT", "")
 	}
 	if cfg.Environment == "local" {
 		cfg.SpiceDBPlaintext = getBool("CHITRA_SPICEDB_PLAINTEXT", true)
@@ -202,6 +206,13 @@ func (c Config) Validate() error {
 				errs = append(errs, errors.New("CHITRA_OIDC_ISSUER must be an https URL"))
 			}
 		}
+		if c.OIDCDiscoveryURL != "" {
+			if u, err := url.Parse(c.OIDCDiscoveryURL); err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+				errs = append(errs, errors.New("CHITRA_OIDC_DISCOVERY_URL must be a valid http or https URL"))
+			} else if !isLocal && u.Scheme != "https" {
+				errs = append(errs, errors.New("CHITRA_OIDC_DISCOVERY_URL must be an https URL"))
+			}
+		}
 		if c.OIDCAudience == "" {
 			errs = append(errs, errors.New("CHITRA_OIDC_AUDIENCE is required when CHITRA_AUTH_MODE=oidc"))
 		}
@@ -224,6 +235,11 @@ func (c Config) Validate() error {
 			errs = append(errs, errors.New("local environments require AWS_ENDPOINT_URL"))
 		} else if err := validateLocalEndpoint(c.AWSEndpoint); err != nil {
 			errs = append(errs, err)
+		}
+		if c.AWSPresignEndpoint != "" {
+			if err := validateLocalEndpoint(c.AWSPresignEndpoint); err != nil {
+				errs = append(errs, err)
+			}
 		}
 		if c.SpiceDBPresharedKey == "chitra-local-key" && c.Environment == "development" {
 			errs = append(errs, errors.New("development must not use the default local SpiceDB key"))

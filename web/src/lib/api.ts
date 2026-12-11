@@ -58,12 +58,13 @@ interface AssetURL {
   expires_at: string
 }
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? ''
-const ORG_ID = import.meta.env.VITE_CHITRA_ORG_ID ?? 'local-org'
-const USER_ID = import.meta.env.VITE_CHITRA_USER_ID ?? 'local-user'
-const OIDC_ENABLED = Boolean(
-  import.meta.env.VITE_OIDC_ISSUER?.trim() && import.meta.env.VITE_OIDC_CLIENT_ID?.trim(),
-)
+import { readOidcSettings, runtimeEnv } from '@/lib/auth-config'
+
+const env = runtimeEnv()
+const API_BASE = env.VITE_API_BASE_URL ?? ''
+const ORG_ID = env.VITE_CHITRA_ORG_ID ?? 'local-org'
+const USER_ID = env.VITE_CHITRA_USER_ID ?? 'local-user'
+const OIDC_ENABLED = readOidcSettings(env, typeof window !== 'undefined' ? window.location.origin : 'http://localhost') !== null
 
 let accessTokenProvider: () => Promise<string | null> = async () => null
 

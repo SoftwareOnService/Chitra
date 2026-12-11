@@ -53,6 +53,21 @@ describe('readOidcSettings', () => {
 
     expect(settings?.scope).toContain('urn:zitadel:iam:org:project:id:chitra:aud')
   })
+
+  it('adds Zitadel project audience and org scopes when VITE_OIDC_AUDIENCE is set', () => {
+    const settings = readOidcSettings(
+      {
+        VITE_OIDC_ISSUER: 'http://localhost:8081',
+        VITE_OIDC_CLIENT_ID: 'client-123',
+        VITE_OIDC_AUDIENCE: 'proj-456',
+      },
+      'http://localhost:5173',
+    )
+
+    expect(settings?.scope).toBe(
+      'openid profile email urn:zitadel:iam:org:project:id:proj-456:aud urn:zitadel:iam:org:id',
+    )
+  })
 })
 
 describe('googleIdpScope', () => {

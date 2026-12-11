@@ -26,6 +26,7 @@ import (
 	"github.com/SoftwareOnService/Chitra/internal/storage"
 )
 
+// TODO: Read this god damn file
 type SQSAPI interface {
 	ReceiveMessage(ctx context.Context, params *sqs.ReceiveMessageInput, optFns ...func(*sqs.Options)) (*sqs.ReceiveMessageOutput, error)
 	DeleteMessage(ctx context.Context, params *sqs.DeleteMessageInput, optFns ...func(*sqs.Options)) (*sqs.DeleteMessageOutput, error)
@@ -90,12 +91,12 @@ func (w *Worker) Run(ctx context.Context) error {
 	<-pollDone
 
 	// Stop accepting work first, then give active jobs a bounded drain period.
-	done := make(chan struct{})
+	done := make(chan struct{}) 
 	go func() {
 		jobs.Wait()
 		close(done)
 	}()
-	select {
+	select { // ? how this case work?
 	case <-done:
 	case <-time.After(w.cfg.WorkerShutdownGrace):
 		w.log.Warn("shutdown grace expired; cancelling active jobs", "media_type", w.mediaType)

@@ -33,9 +33,10 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ApiError, api, downloadOriginal, type Asset, type Folder, type FolderContents } from '@/lib/api'
 import { displayName, initials } from '@/lib/auth'
+import { runtimeEnv } from '@/lib/auth-config'
 import { formatBytes } from '@/lib/format'
 
-const ROOT_FOLDER_ID = import.meta.env.VITE_ROOT_FOLDER_ID ?? '01ARZ3NDEKTSV4RRFFQ69G5FAV'
+const ROOT_FOLDER_ID = runtimeEnv().VITE_ROOT_FOLDER_ID ?? '01ARZ3NDEKTSV4RRFFQ69G5FAV'
 const EMPTY_CONTENTS: FolderContents = { folders: [], assets: [] }
 const sortItems = [
   { label: 'Newest first', value: 'newest' },
